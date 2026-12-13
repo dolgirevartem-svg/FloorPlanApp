@@ -1,0 +1,88 @@
+package com.example.floorplan.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.floorplan.logic.PlanEngine
+import com.example.floorplan.model.SegmentType
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+@Composable
+fun PlanCanvas(engine: PlanEngine, scale: Float, offset: Offset, modifier: Modifier = Modifier) {
+    val segments = engine.segments.toList()
+    val current = engine.currentPoint
+    val angle = engine.currentAngle
+
+    Canvas(modifier = modifier.fillMaxSize().background(Color.White)) {
+        fun toScreen(p: com.example.floorplan.model.Point): Offset =
+            Offset(
+                x = p.x * scale + size.width / 2 + offset.x,
+                y = p.y * scale + size.height / 2 + offset.y
+            )
+
+        segments.forEach { seg ->
+            val a = toScreen(seg.start)
+            val b = toScreen(seg.end)
+            val dx = b.x - a.x; val dy = b.y - a.y
+            val len = hypot(dx, dy)
+            when (seg.type) {
+                SegmentType.WALL -> {
+                    if (len > 0f) {
+                        val nx = -dy / len * 8f; val ny = dx / len * 8f
+                        drawLine(Color.Black, Offset(a.x + nx, a.y + ny), Offset(b.x + nx, b.y + ny), 4f)
+                        drawLine(Color.Black, Offset(a.x - nx, a.y - ny), Offset(b.x - nx, b.y - ny), 4f)
+                    }
+                }
+                SegmentType.PARTITION -> {
+                    if (len > 0f) {
+                        drawLine(Color.Black, a, b, strokeWidth = 5f)
+                        val steps = (len / 12f).toInt().coerceAtLeast(1)
+                        val nx = -dy / len; val ny = dx / len
+                        for (i in 1 until steps) {
+                            val t = i.toFloat() / steps
+                            val cx = a.x + dx * t; val cy = a.y + dy * t
+                            drawLine(Color.Black, Offset(cx - nx * 6f, cy - ny * 6f), Offset(cx + nx * 6f, cy + ny * 6f), 2f)
+                        }
+                    }
+                }
+                SegmentType.DOOR -> {
+                    drawLine(Color(0xFF8B4513), a, b, strokeWidth = 6f)
+                    if (len > 0f) {
+                        val path = Path().apply {
+                            moveTo(b.x, b.y)
+                            arcTo(rect = Rect(center = a, radius = len), startAngleDegrees = 0f, sweepAngleDegrees = 90f, forceMoveTo = false)
+                        }
+                        drawPath(path, Color(0xFF8B4513), style = Stroke(width = 2f))
+                    }
+                }
+                SegmentType.WINDOW -> {
+                    if (len > 0f) {
+                        val nx = -dy / len * 6f; val ny = dx / len * 6f
+                        drawLine(Color(0xFF1976D2), Offset(a.x + nx, a.y + ny), Offset(b.x + nx, b.y + ny), 2f)
+                        drawLine(Color(0xFF1976D2), Offset(a.x - nx, a.y - ny), Offset(b.x - nx, b.y - ny), 2f)
+                    }
+                }
+            }
+        }
+
+        // луч-подсказка
+        val curScreen = toScreen(current)
+        val rad = Math.toRadians(angle.toDouble())
+        val hintLen = 2f * scale
+        drawLine(
+            Color(0xFFFF9800), curScreen,
+            Offset(curScreen.x + (hintLen * cos(rad)).toFloat(), curScreen.y + (hintLen * sin(rad)).toFloat()),
+            strokeWidth = 3f
+        )
+        drawCircle(Color.Red, radius = 10f, center = curScreen)
+    }
+}

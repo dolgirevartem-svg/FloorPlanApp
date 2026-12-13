@@ -1,0 +1,110 @@
+package com.example.floorplan.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.floorplan.logic.PlanEngine
+import com.example.floorplan.model.SegmentType
+
+@Composable
+fun ControlPanel(engine: PlanEngine, onUpdate: () -> Unit, onExport: () -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var customAngle by remember { mutableStateOf("") }
+    var showAngleDialog by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it.replace(',', '.') },
+            label = { Text("Длина, м (с рулетки)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = {
+                input.toFloatOrNull()?.let { engine.addLine(it); input = ""; onUpdate() }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("➕ Линия (прямо)") }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { engine.rotate(-90f); onUpdate() }, modifier = Modifier.weight(1f)) { Text("↺ 90°") }
+            OutlinedButton(onClick = { engine.rotate(90f); onUpdate() }, modifier = Modifier.weight(1f)) { Text("↻ 90°") }
+            OutlinedButton(onClick = { showAngleDialog = true }, modifier = Modifier.weight(1f)) { Text("∠ Свой") }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    input.toFloatOrNull()?.let { engine.addLine(it, SegmentType.PARTITION); input = ""; onUpdate() }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF757575))
+            ) { Text("🧱 Перегородка") }
+
+            Button(
+                onClick = {
+                    input.toFloatOrNull()?.let { engine.addLine(it, SegmentType.DOOR); input = ""; onUpdate() }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B4513))
+            ) { Text("🚪 Дверь") }
+
+            Button(
+                onClick = {
+                    input.toFloatOrNull()?.let { engine.addLine(it, SegmentType.WINDOW); input = ""; onUpdate() }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+            ) { Text("🪟 Окно") }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { engine.undo(); onUpdate() }, modifier = Modifier.weight(1f)) { Text("↩") }
+            OutlinedButton(onClick = { engine.clear(); onUpdate() }, modifier = Modifier.weight(1f)) { Text("🗑") }
+            Button(
+                onClick = {
+                    val closed = engine.closeContourWithTolerance(0.10f)
+                    onUpdate()
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("🔗 Замкнуть") }
+            Button(onClick = onExport, modifier = Modifier.weight(1f)) { Text("💾 DXF") }
+        }
+    }
+
+    if (showAngleDialog) {
+        AlertDialog(
+            onDismissRequest = { showAngleDialog = false },
+            title = { Text("Поворот на угол") },
+            text = {
+                OutlinedTextField(
+                    value = customAngle,
+                    onValueChange = { customAngle = it.replace(',', '.') },
+                    label = { Text("Градусы (+ / −)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    customAngle.toFloatOrNull()?.let { engine.rotate(it); onUpdate() }
+                    customAngle = ""; showAngleDialog = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showAngleDialog = false }) { Text("Отмена") } }
+        )
+    }
+}

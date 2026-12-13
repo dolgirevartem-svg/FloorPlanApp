@@ -1,0 +1,124 @@
+package com.example.floorplan.export
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.example.floorplan.logic.PlanEngine
+import com.example.floorplan.model.Point
+import com.example.floorplan.model.Segment
+import com.example.floorplan.model.SegmentType
+import java.io.File
+import kotlin.math.hypot
+
+object DxfExporter {
+
+    private const val PARTITION_THICKNESS = 0.12f
+
+    fun buildDxf(engine: PlanEngine): String {
+        val sb = StringBuilder()
+        sb.append("0\nSECTION\n2\nHEADER\n0\nENDSEC\n")
+        sb.append("0\nSECTION\n2\nTABLES\n")
+        sb.append("0\nTABLE\n2\nLAYER\n70\n4\n")
+        listOf("WALL" to 7, "PARTITION" to 8, "DOOR" to 1, "WINDOW" to 5).forEach { (n, c) ->
+            sb.append("0\nLAYER\n2\n$n\n70\n0\n62\n$c\n6\nCONTINUOUS\n")
+        }
+        sb.append("0\nENDTAB\n0\nENDSEC\n")
+        sb.append("0\nSECTION\n2\nENTITIES\n")
+
+        engine.segments.forEach { seg ->
+            when (seg.type) {
+                SegmentType.WALL -> appendDoubleWall(sb, seg)
+                SegmentType.PARTITION -> appendPartitionWithHatch(sb, seg)
+                SegmentType.DOOR -> appendSimpleLine(sb, seg, "DOOR")
+                SegmentType.WINDOW -> appendDoubleWindow(sb, seg)
+            }
+        }
+        sb.append("0\nENDSEC\n0\nEOF\n")
+        return sb.toString()
+    }
+
+    private fun appendDoubleWall(sb: StringBuilder, seg: Segment) {
+        val (a, b) = seg.start to seg.end
+        val dx = b.x - a.x; val dy = b.y - a.y
+        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len == 0f) return
+        val nx = -dy / len * 0.20f; val ny = dx / len * 0.20f
+        listOf(1f, -1f).forEach { s ->
+            sb.append("0\nLINE\n8\nWALL\n")
+            sb.append("10\n${(a.x + nx * s) * 1000f}\n20\n${-(a.y + ny * s) * 1000f}\n30\n0\n")
+            sb.append("11\n${(b.x + nx * s) * 1000f}\n21\n${-(b.y + ny * s) * 1000f}\n31\n0\n")
+        }
+    }
+
+    private fun appendPartitionWithHatch(sb: StringBuilder, seg: Segment) {
+        val (a, b) = seg.start to seg.end
+        val dx = b.x - a.x; val dy = b.y - a.y
+        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len == 0f) return
+        val nx = -dy / len * (PARTITION_THICKNESS / 2)
+        val ny = dx / len * (PARTITION_THICKNESS / 2)
+
+        val p1 = Point(a.x + nx, a.y + ny)
+        val p2 = Point(b.x + nx, b.y + ny)
+        val p3 = Point(b.x - nx, b.y - ny)
+        val p4 = Point(a.x - nx, a.y - ny)
+        val corners = listOf(p1, p2, p3, p4, p1)
+
+        for (i in 0 until 4) {
+            sb.append("0\nLINE\n8\nPARTITION\n")
+            sb.append("10\n${corners[i].x * 1000f}\n20\n${-corners[i].y * 1000f}\n30\n0\n")
+            sb.append("11\n${corners[i + 1].x * 1000f}\n21\n${-corners[i + 1].y * 1000f}\n31\n0\n")
+        }
+
+        sb.append("0\nHATCH\n8\nPARTITION\n")
+        sb.append("2\nNET\n")
+        sb.append("70\n0\n")
+        sb.append("71\n0\n")
+        sb.append("91\n1\n")
+        sb.append("92\n1\n")
+        sb.append("72\n0\n")
+        sb.append("73\n1\n")
+        sb.append("93\n4\n")
+        listOf(p1, p2, p3, p4).forEach { p ->
+            sb.append("10\n${p.x * 1000f}\n20\n${-p.y * 1000f}\n")
+        }
+        sb.append("97\n0\n")
+        sb.append("75\n1\n")
+        sb.append("76\n1\n")
+        sb.append("52\n0\n")
+        sb.append("41\n1\n")
+        sb.append("77\n0\n")
+        sb.append("78\n0\n")
+    }
+
+    private fun appendSimpleLine(sb: StringBuilder, seg: Segment, layer: String) {
+        sb.append("0\nLINE\n8\n$layer\n")
+        sb.append("10\n${seg.start.x * 1000f}\n20\n${-seg.start.y * 1000f}\n30\n0\n")
+        sb.append("11\n${seg.end.x * 1000f}\n21\n${-seg.end.y * 1000f}\n31\n0\n")
+    }
+
+    private fun appendDoubleWindow(sb: StringBuilder, seg: Segment) {
+        val (a, b) = seg.start to seg.end
+        val dx = b.x - a.x; val dy = b.y - a.y
+        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len == 0f) return
+        val nx = -dy / len * 0.05f; val ny = dx / len * 0.05f
+        listOf(1f, -1f).forEach { s ->
+            sb.append("0\nLINE\n8\nWINDOW\n")
+            sb.append("10\n${(a.x + nx * s) * 1000f}\n20\n${-(a.y + ny * s) * 1000f}\n30\n0\n")
+            sb.append("11\n${(b.x + nx * s) * 1000f}\n21\n${-(b.y + ny * s) * 1000f}\n31\n0\n")
+        }
+    }
+
+    fun shareDxf(context: Context, engine: PlanEngine): Intent {
+        val dir = File(context.cacheDir, "dxf").apply { mkdirs() }
+        val file = File(dir, "floorplan_${System.currentTimeMillis()}.dxf")
+        file.writeText(buildDxf(engine))
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/dxf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+}

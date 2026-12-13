@@ -1,0 +1,9 @@
+package com.example.floorplan.model
+
+enum class SegmentType { WALL, PARTITION, DOOR, WINDOW }
+
+data class Segment(
+    val start: Point,
+    val end: Point,
+    val type: SegmentType = SegmentType.WALL
+)

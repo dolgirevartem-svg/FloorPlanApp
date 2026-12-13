@@ -1,0 +1,91 @@
+package com.example.floorplan.logic
+
+import com.example.floorplan.model.Point
+import com.example.floorplan.model.Segment
+import com.example.floorplan.model.SegmentType
+import kotlin.math.*
+
+class PlanEngine {
+    val segments = mutableListOf<Segment>()
+    var currentPoint = Point(0f, 0f); private set
+    var currentAngle = 0f; private set
+    private var contourStart: Point? = null
+
+    fun addLine(length: Float, type: SegmentType = SegmentType.WALL) {
+        if (length <= 0f) return
+        if (contourStart == null) contourStart = currentPoint
+        val rad = Math.toRadians(currentAngle.toDouble())
+        val dx = (length * cos(rad)).toFloat()
+        val dy = (length * sin(rad)).toFloat()
+        val newPoint = Point(currentPoint.x + dx, currentPoint.y + dy)
+        segments.add(Segment(currentPoint, newPoint, type))
+        currentPoint = newPoint
+    }
+
+    fun closeContourWithTolerance(toleranceMeters: Float = 0.10f): Boolean {
+        val start = contourStart ?: return false
+        val gap = hypot(
+            (currentPoint.x - start.x).toDouble(),
+            (currentPoint.y - start.y).toDouble()
+        ).toFloat()
+        if (gap > toleranceMeters || segments.isEmpty()) return false
+
+        val totalLen = segments.sumOf {
+            hypot((it.end.x - it.start.x).toDouble(), (it.end.y - it.start.y).toDouble())
+        }.toFloat()
+        if (totalLen == 0f) return false
+
+        val errorX = start.x - currentPoint.x
+        val errorY = start.y - currentPoint.y
+        var accX = 0f
+        var accY = 0f
+        val newSegments = mutableListOf<Segment>()
+
+        for (seg in segments) {
+            val segLen = hypot(
+                (seg.end.x - seg.start.x).toDouble(),
+                (seg.end.y - seg.start.y).toDouble()
+            ).toFloat()
+            val share = segLen / totalLen
+            accX += errorX * share
+            accY += errorY * share
+            val newStart = Point(
+                seg.start.x + (accX - errorX * share),
+                seg.start.y + (accY - errorY * share)
+            )
+            val newEnd = Point(seg.end.x + accX, seg.end.y + accY)
+            newSegments.add(Segment(newStart, newEnd, seg.type))
+        }
+        val last = newSegments.last()
+        newSegments[newSegments.size - 1] = last.copy(end = start.copy())
+
+        segments.clear()
+        segments.addAll(newSegments)
+        currentPoint = start
+        contourStart = null
+        return true
+    }
+
+    fun rotate(delta: Float = 90f) { currentAngle = (currentAngle + delta) % 360f }
+    fun setAngle(a: Float) { currentAngle = a % 360f }
+
+    fun undo() {
+        if (segments.isNotEmpty()) {
+            val last = segments.removeAt(segments.size - 1)
+            currentPoint = last.start
+            currentAngle = Math.toDegrees(
+                atan2(
+                    (last.end.y - last.start.y).toDouble(),
+                    (last.end.x - last.start.x).toDouble()
+                )
+            ).toFloat()
+        }
+    }
+
+    fun clear() {
+        segments.clear()
+        currentPoint = Point(0f, 0f)
+        currentAngle = 0f
+        contourStart = null
+    }
+}
